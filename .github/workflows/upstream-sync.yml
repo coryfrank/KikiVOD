@@ -1,8 +1,6 @@
 name: Upstream Sync
 
 on:
-  schedule:
-    - cron: '17 4 * * *'
   workflow_dispatch:
     inputs:
       upstream_ref:
@@ -11,7 +9,7 @@ on:
         default: dev
         type: string
       target_branch:
-        description: Fork branch to update automatically
+        description: Fork branch to update after successful verification
         required: true
         default: dev
         type: string
@@ -27,16 +25,19 @@ jobs:
   sync-upstream:
     runs-on: ubuntu-latest
     env:
-      UPSTREAM_REPO: NuvioMedia/NuvioTV
+      UPSTREAM_REPO: Cockpit-Panel/NuvioTV
       DEFAULT_UPSTREAM_REF: dev
       DEFAULT_TARGET_BRANCH: dev
 
     steps:
       - name: Resolve sync configuration
         shell: bash
+        env:
+          REQUESTED_UPSTREAM_REF: ${{ inputs.upstream_ref }}
+          REQUESTED_TARGET_BRANCH: ${{ inputs.target_branch }}
         run: |
-          upstream_ref="${{ github.event.inputs.upstream_ref }}"
-          target_branch="${{ github.event.inputs.target_branch }}"
+          upstream_ref="$REQUESTED_UPSTREAM_REF"
+          target_branch="$REQUESTED_TARGET_BRANCH"
 
           if [ -z "$upstream_ref" ]; then
             upstream_ref="$DEFAULT_UPSTREAM_REF"
@@ -44,6 +45,9 @@ jobs:
           if [ -z "$target_branch" ]; then
             target_branch="$DEFAULT_TARGET_BRANCH"
           fi
+
+          git check-ref-format --branch "$upstream_ref"
+          git check-ref-format --branch "$target_branch"
 
           echo "UPSTREAM_REF=$upstream_ref" >> "$GITHUB_ENV"
           echo "TARGET_BRANCH=$target_branch" >> "$GITHUB_ENV"
@@ -65,55 +69,28 @@ jobs:
           git fetch origin "$TARGET_BRANCH"
           git fetch upstream "$UPSTREAM_REF"
 
-      - name: Rebuild target from upstream and overlay Cockpit changes
+      - name: Merge Cockpit upstream into KiKi branch
         id: overlay
         shell: bash
         run: |
           git checkout -B "$TARGET_BRANCH" "origin/$TARGET_BRANCH"
-          old_head="$(git rev-parse HEAD)"
-          old_base="$(git merge-base HEAD "upstream/$UPSTREAM_REF")"
           new_upstream="$(git rev-parse "upstream/$UPSTREAM_REF")"
 
-          if [ "$old_base" = "$new_upstream" ]; then
+          if git merge-base --is-ancestor "$new_upstream" HEAD; then
             echo "no_changes=true" >> "$GITHUB_OUTPUT"
-            echo "### Upstream sync" >> "$GITHUB_STEP_SUMMARY"
-            echo "Already based on upstream/$UPSTREAM_REF at $new_upstream." >> "$GITHUB_STEP_SUMMARY"
+            echo "Already contains Cockpit upstream at $new_upstream." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
 
-          overlay_patch="$RUNNER_TEMP/cockpit-overlay.patch"
-          git diff --binary "$old_base..$old_head" > "$overlay_patch"
-          test -s "$overlay_patch"
-
-          git reset --hard "upstream/$UPSTREAM_REF"
-          if ! git apply --3way --index "$overlay_patch"; then
-            mapfile -t conflicts < <(git diff --name-only --diff-filter=U)
-            if (( ${#conflicts[@]} == 0 )); then
-              echo "Cockpit overlay failed without resolvable index conflicts." >&2
-              exit 1
-            fi
-
-            # Overlay is authoritative for files where upstream and Cockpit touch
-            # the same lines. Unrelated upstream files and non-conflicting hunks stay.
-            git checkout --theirs -- "${conflicts[@]}"
-            git add -- "${conflicts[@]}"
-          fi
-
-          if git diff --cached --quiet; then
-            echo "Cockpit overlay produced no changes." >&2
+          # Do not silently discard overlapping changes or rewrite branch history.
+          if ! git merge --no-edit --no-ff "$new_upstream"; then
+            git merge --abort
+            echo "Sync conflicts require manual resolution; nothing will be pushed." >&2
             exit 1
           fi
 
-          if git grep -n -E '^(<<<<<<< |=======$|>>>>>>> )' -- . ':!*.md'; then
-            echo "Conflict markers remain after applying the Cockpit overlay." >&2
-            exit 1
-          fi
-
-          git commit -m "chore: sync upstream $UPSTREAM_REF and apply Cockpit overlay"
-          echo "old_base=$old_base" >> "$GITHUB_OUTPUT"
           echo "new_upstream=$new_upstream" >> "$GITHUB_OUTPUT"
-          echo "### Upstream sync" >> "$GITHUB_STEP_SUMMARY"
-          echo "Rebuilt $TARGET_BRANCH from upstream/$UPSTREAM_REF at $new_upstream, then applied the Cockpit overlay from $old_head." >> "$GITHUB_STEP_SUMMARY"
+          echo "Merged Cockpit upstream at $new_upstream into $TARGET_BRANCH." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Set up Java
         if: steps.overlay.outputs.no_changes != 'true'
@@ -131,7 +108,18 @@ jobs:
         if: steps.overlay.outputs.no_changes != 'true'
         shell: bash
         run: |
-          grep -q 'https://demo.cockpit.lol/api/nuvio/' app/build.gradle.kts
+          test "$(grep -Fc 'https://kikitv.ca/panels/cockpit/api/nuvio/' app/build.gradle.kts)" -eq 4
+          if grep -Fq 'https://demo.cockpit.lol/api/nuvio/' app/build.gradle.kts; then
+            echo "Demo panel URL reintroduced" >&2
+            exit 1
+          fi
+          grep -Fq 'buildConfigField("String", "GITHUB_OWNER", "\"coryfrank\"")' app/build.gradle.kts
+          grep -Fq 'buildConfigField("String", "GITHUB_REPO", "\"KikiVOD\"")' app/build.gradle.kts
+          if grep -Eq '^  schedule:' .github/workflows/upstream-sync.yml; then
+            echo "Scheduled sync reintroduced" >&2
+            exit 1
+          fi
+          grep -Fq 'UPSTREAM_REPO: Cockpit-Panel/NuvioTV' .github/workflows/upstream-sync.yml
           grep -q '38208ec0916665e6989a1163bb362859' app/build.gradle.kts
           grep -q 'ce5722a7f71c099301473e10cc6a229754bc4ae71bb34fa143e056e1041e8a27' app/build.gradle.kts
           grep -q '3ad7e96c7376ea6b259c580336b49e220cf25074f7fbe636da70c3bb510f5bab' app/build.gradle.kts
@@ -154,4 +142,4 @@ jobs:
       - name: Push updated target branch
         if: steps.overlay.outputs.no_changes != 'true'
         run: |
-          git push --force-with-lease="refs/heads/$TARGET_BRANCH:$(git rev-parse "origin/$TARGET_BRANCH")" origin "HEAD:$TARGET_BRANCH"
+          git push origin "HEAD:refs/heads/$TARGET_BRANCH"

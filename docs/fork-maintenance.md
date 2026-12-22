@@ -10,24 +10,24 @@ This fork keeps the Cockpit-specific auth, updater, and release workflow changes
 
 ## Upstream sync workflow
 
-The fork should keep all Cockpit-specific work on `dev` and treat `NuvioMedia/NuvioTV:dev` as the upstream source.
+Keep KiKi-specific work on `dev` and treat `Cockpit-Panel/NuvioTV:dev` as the upstream source.
 
 ### GitHub-first sync flow
 
-1. `upstream-sync.yml` runs on a schedule and can also be started manually from Actions.
-2. The workflow fetches `NuvioMedia/NuvioTV` and merges `upstream/dev` directly into `dev`.
-3. The merge uses `git merge -X ours`, which means any conflicting hunk automatically keeps the Cockpit fork's side of the file.
-4. Every successful sync push into `dev` triggers `android-release-build.yml`, which rebuilds the app automatically.
-5. When you want a distributable release, push a version tag from `dev`. The tag-triggered release workflow will build the APKs and publish a GitHub Release.
+1. Open Actions → Upstream Sync → Run workflow. The workflow is manual-only; it has no schedule.
+2. Select `dev` for the upstream and target branches, or select an integration branch for review.
+3. The workflow merges Cockpit upstream into the target branch without rewriting its history. If there is a conflict, it stops without pushing.
+4. Before pushing, it checks the KiKi panel URL and updater repository and runs the existing Gradle verification and release build.
+5. The existing Android Release Build workflow publishes releases on qualifying pushes or tags. If a sync push does not trigger that workflow (for example, a push made with the Actions token), start the desired build or release separately.
 
-This is the fully automatic path: upstream intake and app builds happen through GitHub without requiring a review PR. The tradeoff is that overlapping upstream edits are discarded on conflicting hunks so the Cockpit fork always wins those merges.
+APK update checks in the full app point to releases in `coryfrank/KikiVOD`. Publish APKs signed with the same key and a compatible version code. Keep the existing stable/beta channel behavior.
 
 ### Local fallback flow
 
 1. Add the original repository once:
 
 ```bash
-git remote add upstream https://github.com/NuvioMedia/NuvioTV.git
+git remote add upstream https://github.com/Cockpit-Panel/NuvioTV.git
 ```
 
 2. Enable recorded conflict resolutions so repeat merges get easier:
@@ -42,8 +42,7 @@ git config rerere.enabled true
 git fetch upstream
 git checkout dev
 git pull origin dev
-git checkout -b upstream-sync upstream/dev
-git merge origin/dev
+git checkout -b upstream-sync
 git merge upstream/dev
 ```
 
@@ -58,7 +57,7 @@ git merge upstream/dev
 
 ## CI notes
 
-- `upstream-sync.yml` merges upstream directly into `dev` and auto-resolves conflicting hunks in favor of the Cockpit branch.
+- `upstream-sync.yml` is manual-only and stops on merge conflicts rather than discarding local or upstream changes.
 - `android-release-build.yml` verifies `:app:assembleFullRelease` on pushes, pull requests, manual dispatches, and release tags.
-- `beta-release.yml` is the publish flow and now reads the actual `full/release` APK outputs.
+- `android-release.yml` is the manual release flow and reads the actual `full/release` APK outputs.
 - Pushing a tag such as `0.6.17-beta-cockpit` creates a GitHub prerelease automatically.

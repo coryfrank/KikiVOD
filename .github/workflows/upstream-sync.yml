@@ -108,13 +108,9 @@ jobs:
         if: steps.overlay.outputs.no_changes != 'true'
         shell: bash
         run: |
-          test "$(grep -Fc 'https://kikitv.ca/panels/cockpit/api/nuvio/' app/build.gradle.kts)" -eq 4
-          if grep -Fq 'https://demo.cockpit.lol/api/nuvio/' app/build.gradle.kts; then
-            echo "Demo panel URL reintroduced" >&2
-            exit 1
-          fi
-          grep -Fq 'buildConfigField("String", "GITHUB_OWNER", "\"coryfrank\"")' app/build.gradle.kts
-          grep -Fq 'buildConfigField("String", "GITHUB_REPO", "\"KikiVOD\"")' app/build.gradle.kts
+          # Semantic checks below validate the actual generated BuildConfig values.
+          test -f branding/kikivod.properties
+          test -f app/src/full/res/values/strings.xml
           if grep -Eq '^  schedule:' .github/workflows/upstream-sync.yml; then
             echo "Scheduled sync reintroduced" >&2
             exit 1
@@ -131,13 +127,13 @@ jobs:
 
       - name: Verify debug Kotlin compile
         if: steps.overlay.outputs.no_changes != 'true'
-        run: ./gradlew :app:compileFullDebugKotlin
+        run: ./gradlew :app:testFullDebugUnitTest --tests com.nuvio.tv.updater.KiKiBrandingConfigTest
 
       - name: Verify full release assembles
         if: steps.overlay.outputs.no_changes != 'true'
         env:
           CI_USE_DEBUG_SIGNING: "true"
-        run: ./gradlew :app:assembleFullRelease
+        run: ./gradlew :app:testFullReleaseUnitTest --tests com.nuvio.tv.updater.KiKiBrandingConfigTest :app:assembleFullRelease
 
       - name: Push updated target branch
         if: steps.overlay.outputs.no_changes != 'true'

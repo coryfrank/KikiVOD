@@ -132,6 +132,19 @@ val cockpitTmdbApiKey = "38208ec0916665e6989a1163bb362859"
 val cockpitTraktClientId = "ce5722a7f71c099301473e10cc6a229754bc4ae71bb34fa143e056e1041e8a27"
 val cockpitTraktClientSecret = "3ad7e96c7376ea6b259c580336b49e220cf25074f7fbe636da70c3bb510f5bab"
 
+// Public, fork-specific build settings. Keep them separate from upstream code and
+// from local.properties (which may contain stale Cockpit demo values or secrets).
+val kikiBrandProperties = Properties().apply {
+    rootProject.file("branding/kikivod.properties").inputStream().use(::load)
+}
+fun kikiBrandValue(key: String): String =
+    kikiBrandProperties.getProperty(key)?.trim()?.takeIf { it.isNotEmpty() }
+        ?: error("Missing KiKi VOD branding property: $key")
+
+val kikiPanelApiUrl = kikiBrandValue("PANEL_CLOUD_API_URL")
+val kikiGithubOwner = kikiBrandValue("GITHUB_OWNER")
+val kikiGithubRepo = kikiBrandValue("GITHUB_REPO")
+
 android {
     namespace = "com.nuvio.tv"
     compileSdk = 36
@@ -157,7 +170,7 @@ android {
         buildConfigField("String", "SIMKL_CLIENT_ID", buildConfigString(resolveProperty(devProperties, localProperties, "SIMKL_CLIENT_ID")))
         buildConfigField("String", "SIMKL_APP_NAME", buildConfigString(resolveProperty(devProperties, localProperties, "SIMKL_APP_NAME", "nuvio")))
         buildConfigField("String", "MDBLIST_CLIENT_ID", buildConfigString(resolveProperty(devProperties, localProperties, "MDBLIST_CLIENT_ID")))
-        buildConfigField("String", "PANEL_CLOUD_API_URL", buildConfigString(resolveProperty(devProperties, localProperties, "PANEL_CLOUD_API_URL", "https://kikitv.ca/panels/cockpit/api/nuvio/")))
+        buildConfigField("String", "PANEL_CLOUD_API_URL", buildConfigString(kikiPanelApiUrl))
         buildConfigField("String", "TMDB_API_KEY", "\"${localProperties.getProperty("TMDB_API_KEY", cockpitTmdbApiKey)}\"")
         buildConfigField("String", "TV_LOGIN_WEB_BASE_URL", "\"${localProperties.getProperty("TV_LOGIN_WEB_BASE_URL", "https://nuvio.tv/tv-login")}\"")
         buildConfigField("String", "DEVICE_LOGIN_WEB_BASE_URL", "\"${localProperties.getProperty("DEVICE_LOGIN_WEB_BASE_URL", "https://nuvio.tv/link")}\"")
@@ -185,8 +198,8 @@ android {
         buildConfigField("String", "SENTRY_DSN", buildConfigString(sentryDsn))
 
         // In-app updater (GitHub Releases)
-        buildConfigField("String", "GITHUB_OWNER", "\"coryfrank\"")
-        buildConfigField("String", "GITHUB_REPO", "\"KikiVOD\"")
+        buildConfigField("String", "GITHUB_OWNER", buildConfigString(kikiGithubOwner))
+        buildConfigField("String", "GITHUB_REPO", buildConfigString(kikiGithubRepo))
     }
 
     flavorDimensions += "distribution"
@@ -248,7 +261,6 @@ android {
             buildConfigField("String", "SUPABASE_FALLBACK_URL", buildConfigString(resolveProperty(devProperties, localProperties, "NUVIO_SUPABASE_FALLBACK_URL")))
             buildConfigField("String", "TV_LOGIN_WEB_BASE_URL", "\"${devProperties.getProperty("TV_LOGIN_WEB_BASE_URL", "https://nuvio.tv/tv-login")}\"")
             buildConfigField("String", "DEVICE_LOGIN_WEB_BASE_URL", "\"${devProperties.getProperty("DEVICE_LOGIN_WEB_BASE_URL", "https://nuvio.tv/link")}\"")
-            buildConfigField("String", "PANEL_CLOUD_API_URL", buildConfigString(resolveProperty(devProperties, localProperties, "PANEL_CLOUD_API_URL", "https://kikitv.ca/panels/cockpit/api/nuvio/")))
             buildConfigField("String", "PARENTAL_GUIDE_API_URL", "\"${devProperties.getProperty("PARENTAL_GUIDE_API_URL", "")}\"")
             buildConfigField("String", "INTRODB_API_URL", "\"${devProperties.getProperty("INTRODB_API_URL", "")}\"")
             buildConfigField("String", "TRAILER_API_URL", "\"${devProperties.getProperty("TRAILER_API_URL", "")}\"")
@@ -284,7 +296,6 @@ android {
             buildConfigField("String", "SUPABASE_FALLBACK_URL", buildConfigString(localProperties.getProperty("NUVIO_SUPABASE_FALLBACK_URL", "")))
             buildConfigField("String", "TV_LOGIN_WEB_BASE_URL", "\"${localProperties.getProperty("TV_LOGIN_WEB_BASE_URL", "https://nuvio.tv/tv-login")}\"")
             buildConfigField("String", "DEVICE_LOGIN_WEB_BASE_URL", "\"${localProperties.getProperty("DEVICE_LOGIN_WEB_BASE_URL", "https://nuvio.tv/link")}\"")
-            buildConfigField("String", "PANEL_CLOUD_API_URL", "\"${localProperties.getProperty("PANEL_CLOUD_API_URL", "https://kikitv.ca/panels/cockpit/api/nuvio/")}\"")
             buildConfigField("String", "PARENTAL_GUIDE_API_URL", "\"${localProperties.getProperty("PARENTAL_GUIDE_API_URL", "")}\"")
             buildConfigField("String", "INTRODB_API_URL", "\"${localProperties.getProperty("INTRODB_API_URL", "")}\"")
             buildConfigField("String", "TRAILER_API_URL", "\"${localProperties.getProperty("TRAILER_API_URL", "")}\"")
@@ -665,15 +676,23 @@ extra["usenetSdkDirectory"] = android.sdkDirectory.absolutePath
 extra["usenetNdkVersion"] = android.ndkVersion
 apply(from = rootProject.file("native/usenet/android.gradle.kts"))
 
-tasks.register("validateCockpitReleaseConfig") {
+val validateCockpitReleaseConfig = tasks.register("validateCockpitReleaseConfig") {
     group = "verification"
     description = "Verifies that Cockpit release builds retain bundled service configuration."
     doLast {
         check(cockpitTmdbApiKey.isNotBlank()) { "Cockpit TMDB API key is missing" }
         check(cockpitTraktClientId.isNotBlank()) { "Cockpit Trakt client ID is missing" }
         check(cockpitTraktClientSecret.isNotBlank()) { "Cockpit Trakt client secret is missing" }
-        check(localProperties.getProperty("PANEL_CLOUD_API_URL", "https://kikitv.ca/panels/cockpit/api/nuvio/").isNotBlank()) {
-            "Cockpit panel API URL is missing"
+        check(kikiPanelApiUrl == "https://kikitv.ca/panels/cockpit/api/nuvio/") {
+            "KiKi VOD must use its hosted Cockpit panel"
+        }
+        check(kikiGithubOwner == "coryfrank" && kikiGithubRepo == "KikiVOD") {
+            "KiKi VOD must check updates from coryfrank/KikiVOD"
         }
     }
+}
+
+// Validate the effective settings for normal debug/release builds, not just sync runs.
+tasks.matching { it.name == "preBuild" }.configureEach {
+    dependsOn(validateCockpitReleaseConfig)
 }

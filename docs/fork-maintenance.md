@@ -8,6 +8,14 @@ This fork keeps the Cockpit-specific auth, updater, and release workflow changes
 - `app-full-arm64-v8a-release.apk` is the recommended install for most Android TV devices.
 - `app-full-armeabi-v7a-release.apk` is the fallback for older 32-bit devices.
 
+## KiKi VOD branding
+
+- Keep the existing `full` distribution flavor; use `app/src/full/res/` for our launcher name, icons, TV banners and other branded Android resources. The overlay takes precedence over matching `main` resources. Replace artwork under matching resource names and qualifiers, not in upstream source directories.
+- The launcher name is overridden in the default and existing localized resource directories. When upstream adds a translation containing `app_name`, add a matching full-flavor overlay for that locale. `app/src/fullDebug/res/values/strings.xml` sets the default debug app label.
+- Artwork is intentionally unchanged for now; existing logos, TV banners, themed icon variants and hardcoded UI text are not rebranded by this change.
+- `branding/kikivod.properties` is the authoritative, public build-time configuration for the panel URL and updater repo. Legacy `local.properties` / `local.dev.properties` entries for those three keys are deliberately ignored so old CI secrets cannot silently point to the demo. Keep all credentials and other existing settings in private properties/secrets.
+- Both build types use the same panel and update configuration. The pre-build validation and full-flavor unit tests verify the expected endpoints. No changes to APK package ID, signing configuration, version code, build task names or artifact paths.
+
 ## Upstream sync workflow
 
 Keep KiKi-specific work on `dev` and treat `Cockpit-Panel/NuvioTV:dev` as the upstream source.
@@ -50,7 +58,7 @@ git merge upstream/dev
 
 ## Expected conflict areas
 
-- `app/build.gradle.kts`: updater owner/repo, panel API config, release signing behavior.
+- `app/build.gradle.kts`: retain the branding property loader, BuildConfig fields, validation task and release signing behavior.
 - `app/src/main/java/com/nuvio/tv/core/auth/**`: Cockpit panel auth replaces the original cloud auth path.
 - `app/src/main/java/com/nuvio/tv/ui/screens/account/**`: the sign-in UX and account settings are fork-specific.
 - `.github/workflows/**`: this fork builds and uploads `fullRelease` APKs for Cockpit releases.

@@ -12,6 +12,7 @@ on:
   pull_request:
     paths:
       - app/**
+      - branding/**
       - scripts/release_beta.py
       - gradle/**
       - build.gradle.kts
@@ -69,7 +70,7 @@ jobs:
           fi
 
       - name: Build full release APKs
-        run: ./gradlew :app:assembleFullRelease
+        run: ./gradlew :app:testFullReleaseUnitTest --tests com.nuvio.tv.updater.KiKiBrandingConfigTest :app:assembleFullRelease
 
       - name: Prepare release APK
         shell: bash

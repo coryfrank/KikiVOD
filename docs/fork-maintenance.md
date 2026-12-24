@@ -16,6 +16,13 @@ This fork keeps the Cockpit-specific auth, updater, and release workflow changes
 - `branding/kikivod.properties` is the authoritative, public build-time configuration for the panel URL and updater repo. Legacy `local.properties` / `local.dev.properties` entries for those three keys are deliberately ignored so old CI secrets cannot silently point to the demo. Keep all credentials and other existing settings in private properties/secrets.
 - Both build types use the same panel and update configuration. The pre-build validation and full-flavor unit tests verify the expected endpoints. No changes to APK package ID, signing configuration, version code, build task names or artifact paths.
 
+## Permanent APK signing
+
+- Keep the private release keystore and its password in a secure offline backup. Never commit the keystore, passwords, or base64-encoded keystore to Git.
+- Repository Actions secrets: `NUVIO_RELEASE_KEYSTORE_BASE64`, `NUVIO_RELEASE_KEY_ALIAS`, `NUVIO_RELEASE_KEY_PASSWORD`, `NUVIO_RELEASE_STORE_PASSWORD`.
+- Own-branch release builds fail if any signing secret is absent. External PRs without secret access produce explicitly test-only debug-signed artifacts and cannot publish a release. The manual upstream-sync validation may use temporary debug signing solely for verification; its output is not distributed.
+- The release build verifies the APK certificates and prints their public fingerprints. Keep the same signing key and application ID for all distributed updates; compare the certificate fingerprint before distributing a new version.
+
 ## Upstream sync workflow
 
 Keep KiKi-specific work on `dev` and treat `Cockpit-Panel/NuvioTV:dev` as the upstream source.

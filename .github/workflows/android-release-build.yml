@@ -56,18 +56,36 @@ jobs:
           RELEASE_KEY_ALIAS: ${{ secrets.NUVIO_RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.NUVIO_RELEASE_KEY_PASSWORD }}
           RELEASE_STORE_PASSWORD: ${{ secrets.NUVIO_RELEASE_STORE_PASSWORD }}
+          IS_EXTERNAL_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+        shell: bash
         run: |
-          if [ -n "$RELEASE_KEYSTORE_BASE64" ]; then
-            echo "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/nuviotv.jks"
-            {
-              echo "NUVIO_RELEASE_STORE_FILE=$RUNNER_TEMP/nuviotv.jks"
-              echo "NUVIO_RELEASE_KEY_ALIAS=$RELEASE_KEY_ALIAS"
-              echo "NUVIO_RELEASE_KEY_PASSWORD=$RELEASE_KEY_PASSWORD"
-              echo "NUVIO_RELEASE_STORE_PASSWORD=$RELEASE_STORE_PASSWORD"
-            } >> "$GITHUB_ENV"
-          else
+          # External contributors cannot access repository secrets. Their APKs
+          # are explicitly test-only and can never be published by this workflow.
+          if [[ "$IS_EXTERNAL_PR" == "true" ]]; then
             echo "CI_USE_DEBUG_SIGNING=true" >> "$GITHUB_ENV"
+            echo "APK_ARTIFACT_NAME=full-release-apks-test-only" >> "$GITHUB_ENV"
+            echo "::warning::External PR: temporary debug signature; not for distribution or upgrades."
+            exit 0
           fi
+
+          required=(RELEASE_KEYSTORE_BASE64 RELEASE_KEY_ALIAS RELEASE_KEY_PASSWORD RELEASE_STORE_PASSWORD)
+          for value in "${required[@]}"; do
+            if [[ -z "${!value}" ]]; then
+              echo "::error::Missing signing secret for $value. Refusing to build an APK with a temporary key."
+              exit 1
+            fi
+          done
+
+          umask 077
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/nuviotv.jks"
+          {
+            echo "CI_USE_DEBUG_SIGNING=false"
+            echo "APK_ARTIFACT_NAME=full-release-apks"
+            echo "NUVIO_RELEASE_STORE_FILE=$RUNNER_TEMP/nuviotv.jks"
+            echo "NUVIO_RELEASE_KEY_ALIAS=$RELEASE_KEY_ALIAS"
+            echo "NUVIO_RELEASE_KEY_PASSWORD=$RELEASE_KEY_PASSWORD"
+            echo "NUVIO_RELEASE_STORE_PASSWORD=$RELEASE_STORE_PASSWORD"
+          } >> "$GITHUB_ENV"
 
       - name: Build full release APKs
         run: ./gradlew :app:testFullReleaseUnitTest --tests com.nuvio.tv.updater.KiKiBrandingConfigTest :app:assembleFullRelease
@@ -85,12 +103,14 @@ jobs:
           echo "RELEASE_APK=$release_apk" >> "$GITHUB_ENV"
 
           "$zipalign_bin" -c -v 4 "$release_apk"
-          "$apksigner_bin" verify --verbose "$release_apk"
+          for apk in app/build/outputs/apk/full/release/*.apk; do
+            "$apksigner_bin" verify --verbose --print-certs "$apk"
+          done
 
       - name: Upload release APK artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: full-release-apks
+          name: ${{ env.APK_ARTIFACT_NAME }}
           path: |
             ${{ env.RELEASE_APK }}
             app/build/outputs/apk/full/release/*.apk
